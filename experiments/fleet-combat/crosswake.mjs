@@ -1,6 +1,6 @@
 import { attachCameraInput } from '../3d-flocking/camera-input.mjs';
 import { STEP } from '../3d-flocking/swarm.mjs';
-import { Battle, FLEETS } from './battle.mjs';
+import { Battle, FLEETS, FORMATIONS, WING_SIZE } from './battle.mjs';
 import { BattleScene } from './scene.mjs';
 
 const byId = (id) => document.getElementById(id);
@@ -22,18 +22,38 @@ let dirty = true;
 let previous = null;
 let accumulator = 0;
 
-const pips = battle.ships.map((ship) => {
-  const pip = document.createElement('i');
-  byId('pips-' + ship.side).append(pip);
-  return pip;
-});
+const sizePicker = byId('fleet-size');
+for (const { size } of FORMATIONS) {
+  sizePicker.add(new Option(size + ' vs ' + size, String(size)));
+}
+sizePicker.value = String(battle.size);
+
+const strengthBars = [];
+function buildScoreboard() {
+  strengthBars.length = 0;
+  const groups = [byId('pips-0'), byId('pips-1')];
+  for (const group of groups) {
+    group.replaceChildren();
+    group.style.setProperty('--columns', Math.min(24, battle.size / WING_SIZE));
+  }
+  for (const wing of battle.wings) {
+    const bar = document.createElement('i');
+    groups[wing.side].append(bar);
+    strengthBars.push(bar);
+  }
+}
 function clock(time) {
   const seconds = Math.floor(time + 1e-7);
   return [Math.floor(seconds / 60), seconds % 60].map((n) => String(n).padStart(2, '0')).join(':');
 }
 function showScore() {
   for (const [side, fleet] of battle.fleets.entries()) byId('count-' + side).textContent = fleet.length;
-  for (const ship of battle.ships) pips[ship.id].classList.toggle('lost', !ship.alive);
+  for (const [index, wing] of battle.wings.entries()) {
+    const alive = wing.members.reduce((total, ship) => total + Number(ship.alive), 0);
+    const bar = strengthBars[index];
+    const fill = (alive / WING_SIZE) * 100 + '%';
+    if (bar.style.getPropertyValue('--fill') !== fill) bar.style.setProperty('--fill', fill);
+  }
 }
 function showOrder() {
   for (const button of orders) {
@@ -73,7 +93,13 @@ function finish() {
 function restart(fresh) {
   const fromResult = !byId('result').hidden;
   const seed = fresh ? crypto.getRandomValues(new Uint32Array(1))[0] : battle.seed;
-  battle.reset(seed);
+  const size = Number(sizePicker.value);
+  const resized = size !== battle.size;
+  battle.reset(seed, size);
+  if (resized) {
+    scene.setView(scene.mode);
+    buildScoreboard();
+  }
   if (fromResult) running = !reducedMotion.matches;
   byId('result').hidden = true;
   byId('clock').textContent = clock(0);
@@ -100,6 +126,7 @@ for (const button of views)
 for (const button of document.querySelectorAll('[data-restart]')) {
   button.addEventListener('click', () => restart(button.dataset.restart === 'new'));
 }
+sizePicker.addEventListener('change', () => restart(false));
 byId('pause').addEventListener('click', togglePause);
 byId('speed').addEventListener('change', (event) => {
   speed = Number(event.target.value);
@@ -130,6 +157,7 @@ document.addEventListener('keydown', (event) => {
 
 let audio = null;
 let nextTone = 0;
+let nextLoss = 0;
 const soundButton = byId('sound');
 const AudioEngine = window.AudioContext || window.webkitAudioContext;
 soundButton.disabled = !AudioEngine;
@@ -154,12 +182,13 @@ function playSound(events) {
   const now = audio.currentTime;
   const event =
     events.find((e) => e.type === 'loss') ?? events.find((e) => e.type === 'hit') ?? events[0];
-  if (now < nextTone && event.type !== 'loss') return;
+  if (now < (event.type === 'loss' ? nextLoss : nextTone)) return;
   const loss = event.type === 'loss',
     shot = event.type === 'shot';
   const frequency = loss ? 132 : shot ? (event.side ? 530 : 740) : 280;
   const duration = loss ? 0.26 : shot ? 0.09 : 0.13;
   nextTone = now + 0.075;
+  if (loss) nextLoss = now + 0.065;
   const oscillator = audio.createOscillator();
   const gain = audio.createGain();
   oscillator.type = shot ? 'sine' : 'triangle';
@@ -192,15 +221,17 @@ function frame(now) {
   if (!document.hidden && scene.width > 0 && scene.height > 0) {
     if (running) {
       if (previous !== null) accumulator += Math.min(0.12, (now - previous) / 1000) * speed;
+      let scoreChanged = false;
       while (accumulator >= STEP && running) {
         accumulator -= STEP;
         battle.step();
         playSound(battle.events);
-        if (battle.events.some((e) => e.type === 'loss')) showScore();
+        scoreChanged ||= battle.events.some((e) => e.type === 'loss');
         if (battle.ticks % 30 === 0 || battle.outcome) byId('clock').textContent = clock(battle.time);
         if (battle.outcome) finish();
         dirty = true;
       }
+      if (scoreChanged && running) showScore();
     }
     if (dirty) {
       scene.drawBattle(battle, trails);
@@ -210,6 +241,7 @@ function frame(now) {
   previous = now;
   requestAnimationFrame(frame);
 }
+buildScoreboard();
 showScore();
 showOrder();
 showPlayback();

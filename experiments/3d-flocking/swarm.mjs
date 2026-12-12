@@ -105,14 +105,14 @@ export function collectNeighbors(birds) {
   }
 }
 
-export function localSteering(b, cfg) {
+export function localSteering(b, cfg, bounds = BOUNDS) {
   const neighbors = b.neighbors || 1;
   const align = (cfg.alignment * 1.15) / neighbors;
   const cohere = (cfg.cohesion * 0.7) / neighbors;
   const separate = cfg.separation * 16;
-  const ax = b.dvx * align + b.dx * cohere + b.sx * separate + wallForce(b.x, BOUNDS.x);
-  const ay = b.dvy * align + b.dy * cohere + b.sy * separate + wallForce(b.y, BOUNDS.y);
-  const az = b.dvz * align + b.dz * cohere + b.sz * separate + wallForce(b.z, BOUNDS.z);
+  const ax = b.dvx * align + b.dx * cohere + b.sx * separate + wallForce(b.x, bounds.x);
+  const ay = b.dvy * align + b.dy * cohere + b.sy * separate + wallForce(b.y, bounds.y);
+  const az = b.dvz * align + b.dz * cohere + b.sz * separate + wallForce(b.z, bounds.z);
   return { ax, ay, az };
 }
 

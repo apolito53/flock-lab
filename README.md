@@ -8,7 +8,7 @@ Flock Lab is a place to investigate how many independent agents can produce cohe
 
 ### Crosswake
 
-[Play Crosswake](./experiments/fleet-combat/). Watch 18 Meridian fighters meet 18 Vesper fighters around the wreck of the Pale Sun. Each fleet flies in three autonomous wings using the observatory’s flocking model. Order Meridian to engage, split wings, or rally to recharge shields. Orbit, pause, or replay the same starting encounter.
+[Play Crosswake](./experiments/fleet-combat/). Meridian and Vesper start with 144 fighters each around the wreck of the Pale Sun. Pick 18, 72, 144, or 288 fighters per side to restart at that scale. Each bar under a fleet’s name shows how many of a six-fighter wing’s ships are still flying. Order Meridian to engage, split wings, or rally to recharge shields. Orbit, pause, or replay the same starting encounter.
 
 ### 3D Swarm Observatory
 
@@ -54,6 +54,8 @@ python -m http.server 8000
 ```
 
 Visit `http://localhost:8000/` to choose an experiment, or go directly to `http://localhost:8000/experiments/3d-flocking/`.
+
+Run `node --test tests/crosswake.test.mjs` to check wing assignments, seeded replay, and final fleet counts at each size.
 
 ## 3D direction
 

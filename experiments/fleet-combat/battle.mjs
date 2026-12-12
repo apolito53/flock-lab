@@ -1,4 +1,5 @@
 import {
+  BOUNDS,
   STEP,
   TRAIL_SAMPLES,
   collectNeighbors,
@@ -14,7 +15,14 @@ export const FLEETS = [
   { name: 'Vesper', color: '#cc94ff', rgb: '197,128,255' },
 ];
 export const WING_SIZE = 6;
-export const FLEET_SIZE = WING_SIZE * 3;
+export const FLEET_SIZE = 144;
+// Ranks advance one behind another. Lanes spread each rank across the wreck.
+export const FORMATIONS = [
+  { size: 18, lanes: 3, scale: 1 },
+  { size: 72, lanes: 4, scale: 1.29 },
+  { size: 144, lanes: 6, scale: 1.56 },
+  { size: 288, lanes: 8, scale: 1.98 },
+];
 export const ROUND_LIMIT = 105;
 const RULES = { alignment: 0.58, cohesion: 0.49, separation: 0.85 };
 const SPLIT_RULES = { alignment: 0.37, cohesion: 0.27, separation: 1.1 };
@@ -28,11 +36,18 @@ function unit(x, y, z) {
 }
 
 export class Battle {
-  constructor(seed = 5317) {
-    this.reset(seed);
+  constructor(seed = 5317, size = FLEET_SIZE) {
+    this.reset(seed, size);
   }
 
-  reset(seed = this.seed) {
+  reset(seed = this.seed, size = this.size) {
+    const formation = FORMATIONS.find((preset) => preset.size === size);
+    if (!formation) throw new RangeError('Unsupported fleet size');
+    this.size = size;
+    this.scale = formation.scale;
+    // Leave time for the last wings to find one another on the wider field.
+    this.roundLimit = Math.round(ROUND_LIMIT * Math.sqrt(this.scale));
+    this.bounds = { x: BOUNDS.x * this.scale, y: BOUNDS.y * this.scale, z: BOUNDS.z * this.scale };
     this.seed = seed >>> 0;
     this.random = randomGenerator(this.seed);
     this.time = 0;
@@ -48,8 +63,20 @@ export class Battle {
     this.fleets = [[], []];
     for (let side = 0; side < 2; side++) {
       const sign = side === 0 ? 1 : -1;
-      for (let index = 0; index < 3; index++) {
-        const wing = { side, index, members: [], leg: 0, breakaway: false, goal: null };
+      for (let index = 0; index < size / WING_SIZE; index++) {
+        const rank = Math.floor(index / formation.lanes);
+        const column = index % formation.lanes;
+        const lane = (2 * column) / (formation.lanes - 1) - 1;
+        // Stagger the chevrons in depth and height, with the center wings out front.
+        const home =
+          size === 18
+            ? { x: -43 * sign, y: lane * 9 * sign, z: lane * 20 + (side ? 4 : -4) }
+            : {
+                x: -sign * (35 + rank * 15 + Math.abs(lane) * 9),
+                y: -lane * (formation.lanes * 2.5) + (rank % 2 ? 5 : -5) + sign * 3,
+                z: (column - (formation.lanes - 1) / 2) * 18 + (rank % 2 ? 3 : -3) - sign * 2,
+              };
+        const wing = { side, index, lane, home, members: [], leg: 0, breakaway: false, goal: null };
         this.wings.push(wing);
         for (let slot = 0; slot < WING_SIZE; slot++) {
           const row = Math.ceil(slot / 2),
@@ -60,9 +87,9 @@ export class Battle {
             wing,
             slot,
             alive: true,
-            x: sign * (-43 - row * 3) + (this.random() - 0.5) * 2.4,
-            y: (index - 1) * 9 * sign + flank * row * 0.8 + (this.random() - 0.5) * 1.5,
-            z: (index - 1) * 20 + flank * row * 2.4 + (side ? 4 : -4) + (this.random() - 0.5) * 2,
+            x: home.x - sign * row * 3 + (this.random() - 0.5) * 2.4,
+            y: home.y + flank * row * (size === 18 ? 0.8 : -0.66) + (this.random() - 0.5) * 1.5,
+            z: home.z + flank * row * 2.4 + (this.random() - 0.5) * 2,
             vx: sign * (10 + this.random() * 3),
             vy: (this.random() - 0.5) * 2,
             vz: (this.random() - 0.5) * 2,
@@ -110,23 +137,24 @@ export class Battle {
     const side = wing.side === 0 ? 1 : -1;
     if (order === 'rally') {
       const phase = this.time * 0.47 + wing.index * 2;
+      const home = this.size === 18 ? { x: -side * 43, y: wing.lane * 8, z: wing.lane * 15 } : wing.home;
       wing.goal = {
-        x: -side * 43 + Math.cos(phase) * 8,
-        y: (wing.index - 1) * 8 + Math.sin(phase) * 5,
-        z: (wing.index - 1) * 15 + Math.cos(phase) * 6,
+        x: home.x + Math.cos(phase) * 8,
+        y: home.y + Math.sin(phase) * 5,
+        z: home.z + Math.cos(phase) * 6,
       };
       wing.leg = 0.7;
       return;
     }
     const split = order === 'split';
-    const lane = (wing.index - 1) * side;
+    const lane = wing.lane * side;
     if (wing.goal) wing.breakaway = !wing.breakaway;
     if (wing.breakaway) {
       const [vx, vy, vz] = unit(lead.vx, lead.vy, lead.vz);
       const curve = lane || Math.sign(Math.sin(lead.phase + this.time)) || 1;
       wing.goal = {
         x: lead.x + vx * 27 - vz * curve * 11,
-        y: lead.y + vy * 12 + curve * (split ? 21 : 12),
+        y: lead.y + vy * 12 + curve * (split ? 21 : 12) * this.scale,
         z: lead.z + vz * 27 + vx * curve * 14,
       };
       wing.leg = 1.7 + rnd() * 1.0;
@@ -138,20 +166,20 @@ export class Battle {
       const [dx, dy, dz] = unit(foe.x - lead.x, foe.y - lead.y, foe.z - lead.z);
       wing.goal = {
         x: foe.x + dx * 15,
-        y: foe.y + dy * 8 + (split ? lane * 17 : Math.sin(lead.phase + this.time) * 5),
+        y: foe.y + dy * 8 + (split ? lane * 17 * this.scale : Math.sin(lead.phase + this.time) * 5),
         z: foe.z + dz * 14 + (split ? lane * 9 : 0),
       };
-      wing.leg = clamp(distance(lead, foe) / 16 + 0.9, 1.6, 5.3);
+      wing.leg = clamp(distance(lead, foe) / 16 + 0.9, 1.6, 5.3 * this.scale);
     }
-    wing.goal.x = clamp(wing.goal.x, -53, 53);
-    wing.goal.y = clamp(wing.goal.y, -25, 25);
-    wing.goal.z = clamp(wing.goal.z, -40, 40);
+    wing.goal.x = clamp(wing.goal.x, -53 * this.scale, 53 * this.scale);
+    wing.goal.y = clamp(wing.goal.y, -25 * this.scale, 25 * this.scale);
+    wing.goal.z = clamp(wing.goal.z, -40 * this.scale, 40 * this.scale);
   }
 
   steer(s, lead, order, foes, dt) {
     const rally = order === 'rally',
       split = order === 'split';
-    let { ax, ay, az } = localSteering(s, split ? SPLIT_RULES : RULES);
+    let { ax, ay, az } = localSteering(s, split ? SPLIT_RULES : RULES, this.bounds);
     const goal = s.wing.goal;
     const [gx, gy, gz] = unit(goal.x - s.x, goal.y - s.y, goal.z - s.z);
     const speed = (rally ? 13 : split ? 21 : 18) * s.agility;
@@ -273,7 +301,7 @@ export class Battle {
 
   finish() {
     const counts = this.fleets.map((f) => f.length);
-    if (counts.every((n) => n > 0) && this.time + 1e-7 < ROUND_LIMIT) return;
+    if (counts.every((n) => n > 0) && this.time + 1e-7 < this.roundLimit) return;
     const health = this.fleets.map((f) => f.reduce((n, s) => n + s.hull + s.shield, 0));
     const difference = counts[0] - counts[1] || health[0] - health[1];
     const winner = Math.abs(difference) < 1e-6 ? null : difference > 0 ? 0 : 1;

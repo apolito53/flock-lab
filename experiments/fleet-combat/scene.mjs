@@ -1,4 +1,4 @@
-import { Observer } from '../3d-flocking/observer.mjs';
+import { DISTANCE, Observer } from '../3d-flocking/observer.mjs';
 import { TRAIL_SAMPLES } from '../3d-flocking/swarm.mjs';
 import { FLEETS } from './battle.mjs';
 import { carrierMesh } from './wreck.mjs';
@@ -7,6 +7,15 @@ import { Sky } from './sky.mjs';
 const TAU = Math.PI * 2;
 const HOME_YAW = 0.08;
 const HOME_PITCH = 0.69;
+const FULL_TRAILS = [
+  [8, 16, 0.14],
+  [3, 8, 0.32],
+  [0, 3, 0.6],
+];
+const SHORT_TRAILS = [
+  [3, 9, 0.17],
+  [0, 3, 0.5],
+];
 // Local vertices are right, up, nose. Meridian has twin engines; Vesper has forward-swept forks.
 const MODELS = [
   {
@@ -37,6 +46,10 @@ const MODELS = [
     ],
     colors: ['#7cb5bd', '#d0ebe7', '#477b8b', '#345368', '#80ffff'],
     engines: [9, 10],
+    silhouette: [
+      [0, 7, 5, 9, 3, 1],
+      [0, 1, 4, 10, 6, 8],
+    ],
   },
   {
     vertices: [
@@ -69,6 +82,10 @@ const MODELS = [
     ],
     colors: ['#a58bcf', '#f0cefa', '#735991', '#4d406c', '#f5bfff'],
     engines: [11],
+    silhouette: [
+      [0, 3, 7, 5, 9, 11, 1],
+      [0, 1, 11, 10, 6, 8, 4],
+    ],
   },
 ];
 function polygon(ctx, pts) {
@@ -96,7 +113,7 @@ export class BattleScene extends Observer {
   }
   prepare() {
     super.prepare();
-    if (this.width < this.height) this.lens *= 1.26;
+    if (this.width < this.height) this.lens *= this.distance === DISTANCE ? 1.26 : 1.08;
     this.cyScreen = this.height * 0.53;
   }
   cache() {
@@ -104,6 +121,7 @@ export class BattleScene extends Observer {
       this.width,
       this.height,
       this.ratio,
+      this.distance,
       this.mode,
       this.yaw,
       this.pitch,
@@ -187,7 +205,8 @@ export class BattleScene extends Observer {
       uz = -s.hy * rx;
     const cos = Math.cos(s.bank),
       sin = Math.sin(s.bank);
-    const size = (s.slot === 0 ? 1.25 : 1.03) * Math.max(1, 1.9 / p.scale);
+    const distant = this.distance > DISTANCE && p.scale < 5;
+    const size = (s.slot === 0 ? 1.25 : 1.03) * Math.max(1, (distant ? 1.25 : 1.9) / p.scale);
     const verts = shape.vertices.map(([r, u, f]) => {
       const right = (r * cos - u * sin) * size,
         up = (r * sin + u * cos) * size;
@@ -197,6 +216,27 @@ export class BattleScene extends Observer {
         s.z + rz * right + uz * up + s.hz * f * size,
       );
     });
+    // The same banked vertices give two readable hull facets at overview distances.
+    if (distant) {
+      for (let half = 0; half < shape.silhouette.length; half++) {
+        const indices = shape.silhouette[half];
+        ctx.beginPath();
+        ctx.moveTo(verts[indices[0]].x, verts[indices[0]].y);
+        for (let i = 1; i < indices.length; i++) {
+          const vertex = verts[indices[i]];
+          ctx.lineTo(vertex.x, vertex.y);
+        }
+        ctx.fillStyle = s.lit > 0.18 ? '#fff' : shape.colors[half];
+        ctx.fill();
+      }
+      ctx.fillStyle = faction.color;
+      const light = Math.max(1.25, p.scale * 0.44);
+      for (const index of shape.engines) {
+        const engine = verts[index];
+        ctx.fillRect(engine.x - light / 2, engine.y - light / 2, light, light);
+      }
+      return;
+    }
     const after = this.project(s.x - s.hx * size * 3.4, s.y - s.hy * size * 3.4, s.z - s.hz * size * 3.4);
     for (const index of shape.engines) {
       const e = verts[index];
@@ -292,29 +332,29 @@ export class BattleScene extends Observer {
     }
   }
   drawBattle(battle, trails) {
+    this.distance = DISTANCE * battle.scale;
     this.prepare();
     this.cache();
     const ctx = this.ctx;
     ctx.setTransform(this.ratio, 0, 0, this.ratio, 0, 0);
     ctx.drawImage(this.background, 0, 0, this.width, this.height);
     const items = this.wreck.slice();
+    const bands = battle.scale > 1 ? SHORT_TRAILS : FULL_TRAILS;
     for (const s of battle.ships) {
       if (!s.alive) continue;
       const p = this.project(s.x, s.y, s.z);
       if (p.depth <= 6) continue;
       if (trails)
-        for (const [from, to, alpha] of [
-          [8, 16, 0.14],
-          [3, 8, 0.32],
-          [0, 3, 0.6],
-        ]) {
+        for (const [from, to, alpha] of bands) {
           if (s.trailCount <= from) continue;
           const age = Math.min(s.trailCount, Math.ceil((from + to) / 2));
           const i = ((s.trailHead + TRAIL_SAMPLES - age + 1) % TRAIL_SAMPLES) * 3;
           const depth = this.project(s.trail[i], s.trail[i + 1], s.trail[i + 2]).depth;
           items.push({ kind: 'trail', depth: depth + 0.12, ship: s, from, to, alpha });
         }
-      items.push({ kind: 'fighter', depth: p.depth, ship: s, p });
+      const margin = 5 * p.scale + 8;
+      if (p.x >= -margin && p.x <= this.width + margin && p.y >= -margin && p.y <= this.height + margin)
+        items.push({ kind: 'fighter', depth: p.depth, ship: s, p });
     }
     for (const [kind, objects] of [
       ['pulse', battle.shots],
@@ -332,7 +372,7 @@ export class BattleScene extends Observer {
         ctx.beginPath();
         this.trailPath(item.ship, item.from, item.to);
         ctx.strokeStyle = `rgba(${FLEETS[item.ship.side].rgb},${item.alpha})`;
-        ctx.lineWidth = item.from === 0 ? 1.35 : 1;
+        ctx.lineWidth = item.from === 0 ? 1.25 : 0.85;
         ctx.stroke();
       } else if (item.kind === 'fighter') this.fighter(item.ship, item.p);
       else if (item.kind === 'pulse') this.pulse(item.obj, item.p);

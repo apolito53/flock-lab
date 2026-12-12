@@ -89,6 +89,7 @@ svg {
 }
 .game {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(310px, 1fr) auto;
   min-height: 555px;
   height: 100vh;
@@ -140,6 +141,22 @@ h1 {
   font-weight: 620;
   letter-spacing: -0.06em;
   line-height: 1.05;
+}
+.fleet-size {
+  display: inline-flex;
+  gap: 11px;
+  align-items: center;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+#fleet-size {
+  font-variant-numeric: tabular-nums;
+  background: #111928;
+  min-height: 34px;
+  padding-right: 30px;
+}
+.nav-small {
+  display: none;
 }
 nav {
   gap: clamp(12px, 2vw, 30px);
@@ -235,22 +252,22 @@ nav a:hover,
   color: #eff5ff;
 }
 .pips {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
   gap: 2px;
+  width: clamp(122px, 14vw, 220px);
   margin-top: 7px;
 }
 .pips i {
-  height: 4px;
-  width: clamp(3px, 0.48vw, 8px);
-  background: currentColor;
-  opacity: 0.93;
+  height: 5px;
+  background: linear-gradient(to right, currentColor var(--fill), #ffffff1c var(--fill));
   transform: skewX(-18deg);
 }
-.pips i:nth-child(6n + 1):not(:first-child) {
-  margin-left: 3px;
+.vesper .pips {
+  direction: rtl;
 }
-.pips i.lost {
-  opacity: 0.17;
+.vesper .pips i {
+  background: linear-gradient(to left, currentColor var(--fill), #ffffff1c var(--fill));
 }
 .battle-time {
   display: grid;
@@ -388,10 +405,10 @@ kbd {
 .accent:hover {
   background: #baf5e9;
 }
-.speed {
+.select-wrap {
   position: relative;
 }
-.speed::after {
+.select-wrap::after {
   content: '';
   display: block;
   position: absolute;
@@ -458,6 +475,12 @@ select {
   color: #102831;
 }
 @media (max-width: 850px) {
+  .fleet-size > span:first-child {
+    display: none;
+  }
+  .pips {
+    width: clamp(84px, 18vw, 126px);
+  }
   .deck {
     gap: 12px;
   }
@@ -474,6 +497,21 @@ select {
   }
 }
 @media (max-width: 690px) {
+  .brand span,
+  .divider,
+  .nav-prefix,
+  #audio-text {
+    display: none;
+  }
+  #sound {
+    padding: 6px;
+  }
+  nav a {
+    text-transform: capitalize;
+  }
+  .pips {
+    gap: 1px;
+  }
   .game {
     min-height: 590px;
   }
@@ -527,12 +565,30 @@ select {
     display: none;
   }
 }
-@media (max-width: 440px) {
-  .nav-prefix {
+@media (max-width: 470px) {
+  .nav-wide {
     display: none;
   }
-  nav a {
-    text-transform: capitalize;
+  .nav-small {
+    display: inline;
+    white-space: nowrap;
+  }
+  #fleet-size {
+    font-size: 0.82rem;
+    padding: 6px 22px 6px 8px;
+  }
+  .fleet-title {
+    gap: 4px;
+  }
+  .fleet .crest {
+    width: 16px;
+  }
+  .fleet-info {
+    min-width: auto;
+  }
+  .pips {
+    width: 100%;
+    min-width: 78px;
   }
   .orders h2 {
     white-space: nowrap;
@@ -554,34 +610,13 @@ select {
     width: 23px;
     height: 23px;
   }
-  .divider {
-    height: 19px;
-  }
   nav a {
     font-size: 0.78rem;
-  }
-  #audio-text {
-    display: none;
-  }
-  #sound {
-    padding: 6px;
   }
   .scoreboard {
     padding-top: 12px;
   }
-  .fleet .crest {
-    width: 18px;
-    height: 24px;
-  }
-  .pips {
-    gap: 1px;
-  }
-  .pips i {
-    width: 3px;
-  }
-  .pips i:nth-child(6n + 1):not(:first-child) {
-    margin-left: 2px;
-  }
+
   .battle-time span,
   .deck h2 {
     font-size: 0.72rem;
@@ -602,19 +637,65 @@ select {
     display: none;
   }
 }
+@media (max-width: 390px) {
+  .mast,
+  .deck,
+  .scoreboard,
+  .scene-bottom {
+    padding-inline: 8px;
+  }
+  .mast,
+  .identity,
+  nav {
+    gap: 5px;
+  }
+  h1 {
+    font-size: 1.2rem;
+  }
+  .deck button {
+    padding-inline: 8px;
+  }
+  .deck-heading {
+    gap: 5px;
+  }
+  #camera-hint {
+    text-wrap: balance;
+  }
+}
+@media (max-width: 355px) {
+  .fleet .crest,
+  .nav-small span {
+    display: none;
+  }
+  .deck button {
+    padding-inline: 4px;
+    font-size: 0.84rem;
+  }
+  .play-row {
+    gap: 4px;
+  }
+  .scene-bottom {
+    gap: 6px;
+  }
+}
 @media (max-height: 540px) and (orientation: landscape) {
   .game {
-    min-height: 340px;
-    grid-template-rows: 40px minmax(210px, 1fr) auto;
+    min-height: 320px;
+    grid-template-rows: 40px minmax(160px, 1fr) auto;
   }
   .mast {
     height: 40px;
   }
   .deck {
     display: flex;
-    flex-wrap: nowrap;
     gap: 9px;
     padding-block: 5px;
+  }
+  .deck button {
+    padding-inline: 8px;
+  }
+  kbd {
+    display: none;
   }
   .deck-heading {
     margin-bottom: 3px;
@@ -628,11 +709,33 @@ select {
     min-height: 30px;
     padding-block: 4px;
   }
+  .orders-row button {
+    flex: auto;
+    white-space: nowrap;
+  }
   .scoreboard {
     padding-top: 8px;
   }
   .scene-bottom {
     padding-bottom: 6px;
+  }
+}
+@media (max-height: 540px) and (max-width: 690px) and (orientation: landscape) {
+  .deck {
+    padding-inline: 8px;
+    align-items: center;
+    gap: 6px;
+  }
+  .deck .deck-heading {
+    display: none;
+  }
+  .deck button {
+    font-size: 0.82rem;
+    padding-inline: 6px;
+  }
+  .orders-row,
+  .play-row {
+    gap: 4px;
   }
 }
 @media (pointer: coarse) {

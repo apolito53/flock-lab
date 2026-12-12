@@ -45,13 +45,25 @@
     <main class="game">
       <header class="mast">
         <div class="identity">
-          <a class="brand" href="../../"
-            ><svg aria-hidden="true"><use href="#flock" /></svg>Flock Lab</a
+          <a class="brand" href="../../" aria-label="Flock Lab"
+            ><svg aria-hidden="true"><use href="#flock" /></svg><span>Flock Lab</span></a
           ><span class="divider" aria-hidden="true"></span>
           <h1>Crosswake</h1>
         </div>
+        <label class="fleet-size" title="Change fleet size and restart the encounter">
+          <span>Fleet size</span>
+          <span class="select-wrap">
+            <select
+              id="fleet-size"
+              aria-label="Fleet size"
+              aria-description="Changing size restarts the encounter with the same seed."
+            ></select>
+          </span>
+        </label>
         <nav aria-label="Game navigation">
-          <a href="../3d-flocking/"><span class="nav-prefix">Swarm </span>observatory</a
+          <a href="../3d-flocking/" aria-label="Swarm observatory"
+            ><span class="nav-wide"><span class="nav-prefix">Swarm </span>observatory</span
+            ><span class="nav-small">3D<span> lab</span></span></a
           ><button
             id="sound"
             type="button"
@@ -78,7 +90,7 @@
             <div class="fleet-info">
               <div class="fleet-title">
                 <h2>Meridian</h2>
-                <strong id="count-0">18</strong>
+                <strong id="count-0"></strong>
               </div>
               <div id="pips-0" class="pips" aria-hidden="true"></div>
             </div>
@@ -89,7 +101,7 @@
             <div class="fleet-info">
               <div class="fleet-title">
                 <h2>Vesper</h2>
-                <strong id="count-1">18</strong>
+                <strong id="count-1"></strong>
               </div>
               <div id="pips-1" class="pips" aria-hidden="true"></div>
             </div>
@@ -169,7 +181,7 @@
             <button id="pause" type="button" aria-pressed="false">
               <svg aria-hidden="true"><use id="play-glyph" href="#pause-icon" /></svg
               ><span id="play-text">Pause</span></button
-            ><label class="speed"
+            ><label class="select-wrap"
               ><span class="sr-only">Playback speed</span
               ><select id="speed">
                 <option value="0.5">½×</option>
