@@ -8,7 +8,14 @@ Flock Lab is a place to investigate how many independent agents can produce cohe
 
 ### Crosswake
 
-[Play Crosswake](./experiments/fleet-combat/). Meridian and Vesper start with 144 fighters each around the wreck of the Pale Sun. Pick 18, 72, 144, or 288 fighters per side to restart at that scale. Each bar under a fleet’s name shows how many of a six-fighter wing’s ships are still flying. Order Meridian to engage, split wings, or rally to recharge shields. Orbit, pause, or replay the same starting encounter.
+[Play Crosswake](./experiments/fleet-combat/). Pick a flagship and take 72 fighters across five sectors. Daybreak launches interceptors, Bulwark refreshes shields, and Revenant unlocks after two sector wins. Earn alloy even in defeat and spend it in the shipyard to improve future expeditions.
+
+- **Expedition** — Protect the flagship, choose a reward after each victory, and take a patrol or an elite route to Nightfall. Surviving wings gain veteran ranks. A lost wing takes its experience with it.
+- **Command** — Select all wings or one class and issue Engage, Strike, or Guard. Click the field for a temporary movement order. Spend foundry charge on six fighters at a time or turn on automatic production. Up to 48 wings per side can fly at once.
+- **Observe** — Drag to orbit, Shift-drag to pan, and scroll or pinch to zoom. Space pauses the field, 1–3 issue orders, and Q activates your flagship ability. Resolve simulates the rest of the encounter with current orders.
+- **Skirmish** — Try any flagship with 18, 72, 144, or 288 fighters per side. Skirmishes leave the expedition intact. The [classic fighter simulator](./experiments/fleet-combat/skirmish.html) remains available.
+
+The expedition and permanent research save locally in the same browser. Resuming a battle restores the initial seed and replays recorded orders up to the saved tick. Sound is optional.
 
 ### 3D Swarm Observatory
 
@@ -32,7 +39,7 @@ The previous hosted preview remains available at [The Flock Lab on Nova Projects
 
 - `experiments/2d-flocking/` — original 2D interactive sandbox and experiment notes.
 - `experiments/3d-flocking/` — 3D CPU simulation, observer camera, and controls.
-- `experiments/fleet-combat/` — observer-controlled starfighter skirmishes.
+- `experiments/fleet-combat/` — fleet campaign, shipyard, and starfighter simulators.
 - `docs/behavior-model.md` — behavior model, steering layers, and current assumptions.
 - `docs/roadmap.md` — staged direction for 3D and GPU-accelerated work.
 - `references/README.md` — related projects and technical references.
@@ -55,7 +62,7 @@ python -m http.server 8000
 
 Visit `http://localhost:8000/` to choose an experiment, or go directly to `http://localhost:8000/experiments/3d-flocking/`.
 
-Run `node --test tests/crosswake.test.mjs` to check wing assignments, seeded replay, and final fleet counts at each size.
+Run `node --test tests/*.test.mjs` to check fleet sizes, seeded replay, class orders, automatic production, flagship abilities, progression, and a full five-sector expedition.
 
 ## 3D direction
 

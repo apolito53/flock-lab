@@ -36,11 +36,11 @@ function unit(x, y, z) {
 }
 
 export class Battle {
-  constructor(seed = 5317, size = FLEET_SIZE) {
-    this.reset(seed, size);
+  constructor(seed = 5317, size = FLEET_SIZE, fill = true) {
+    this.reset(seed, size, fill);
   }
 
-  reset(seed = this.seed, size = this.size) {
+  reset(seed = this.seed, size = this.size, fill = true) {
     const formation = FORMATIONS.find((preset) => preset.size === size);
     if (!formation) throw new RangeError('Unsupported fleet size');
     this.size = size;
@@ -61,6 +61,7 @@ export class Battle {
     this.wings = [];
     this.ships = [];
     this.fleets = [[], []];
+    if (!fill) return;
     for (let side = 0; side < 2; side++) {
       const sign = side === 0 ? 1 : -1;
       for (let index = 0; index < size / WING_SIZE; index++) {
@@ -76,47 +77,54 @@ export class Battle {
                 y: -lane * (formation.lanes * 2.5) + (rank % 2 ? 5 : -5) + sign * 3,
                 z: (column - (formation.lanes - 1) / 2) * 18 + (rank % 2 ? 3 : -3) - sign * 2,
               };
-        const wing = { side, index, lane, home, members: [], leg: 0, breakaway: false, goal: null };
-        this.wings.push(wing);
-        for (let slot = 0; slot < WING_SIZE; slot++) {
-          const row = Math.ceil(slot / 2),
-            flank = slot % 2 ? 1 : -1;
-          const ship = {
-            id: this.ships.length,
-            side,
-            wing,
-            slot,
-            alive: true,
-            x: home.x - sign * row * 3 + (this.random() - 0.5) * 2.4,
-            y: home.y + flank * row * (size === 18 ? 0.8 : -0.66) + (this.random() - 0.5) * 1.5,
-            z: home.z + flank * row * 2.4 + (this.random() - 0.5) * 2,
-            vx: sign * (10 + this.random() * 3),
-            vy: (this.random() - 0.5) * 2,
-            vz: (this.random() - 0.5) * 2,
-            hx: sign,
-            hy: 0,
-            hz: 0,
-            bank: 0,
-            phase: this.random() * Math.PI * 2,
-            agility: 0.84 + this.random() * 0.36,
-            target: null,
-            retarget: 0,
-            cooldown: 0.3 + this.random() * 1.9,
-            shield: MAX_SHIELD,
-            hull: MAX_HULL,
-            lastHit: -20,
-            lit: 0,
-            trail: new Float32Array(TRAIL_SAMPLES * 3),
-            trailHead: -1,
-            trailCount: 0,
-          };
-          recordTrail(ship);
-          this.ships.push(ship);
-          this.fleets[side].push(ship);
-          wing.members.push(ship);
-        }
+        this.makeWing(side, index, home, lane);
       }
     }
+  }
+
+  makeWing(side, index, home, lane, count = WING_SIZE) {
+    const sign = side === 0 ? 1 : -1,
+      size = this.size;
+    const wing = { side, index, lane, home, members: [], leg: 0, breakaway: false, goal: null };
+    this.wings.push(wing);
+    for (let slot = 0; slot < count; slot++) {
+      const row = Math.ceil(slot / 2),
+        flank = slot % 2 ? 1 : -1;
+      const ship = {
+        id: this.ships.length,
+        side,
+        wing,
+        slot,
+        alive: true,
+        x: home.x - sign * row * 3 + (this.random() - 0.5) * 2.4,
+        y: home.y + flank * row * (size === 18 ? 0.8 : -0.66) + (this.random() - 0.5) * 1.5,
+        z: home.z + flank * row * 2.4 + (this.random() - 0.5) * 2,
+        vx: sign * (10 + this.random() * 3),
+        vy: (this.random() - 0.5) * 2,
+        vz: (this.random() - 0.5) * 2,
+        hx: sign,
+        hy: 0,
+        hz: 0,
+        bank: 0,
+        phase: this.random() * Math.PI * 2,
+        agility: 0.84 + this.random() * 0.36,
+        target: null,
+        retarget: 0,
+        cooldown: 0.3 + this.random() * 1.9,
+        shield: MAX_SHIELD,
+        hull: MAX_HULL,
+        lastHit: -20,
+        lit: 0,
+        trail: new Float32Array(TRAIL_SAMPLES * 3),
+        trailHead: -1,
+        trailCount: 0,
+      };
+      recordTrail(ship);
+      this.ships.push(ship);
+      this.fleets[side].push(ship);
+      wing.members.push(ship);
+    }
+    return wing;
   }
 
   issue(order) {
@@ -210,19 +218,12 @@ export class Battle {
     s.nextBank = clamp((s.vx * az - s.vz * ax) * 0.0024, -0.83, 0.83);
     s.retarget -= dt;
     if (!s.target?.alive || s.retarget <= 0) {
-      let best = Infinity;
-      for (const enemy of foes) {
-        const rank = distance(s, enemy) + this.random() * 17;
-        if (rank < best) {
-          best = rank;
-          s.target = enemy;
-        }
-      }
+      s.target = this.pickTarget(s, foes);
       s.retarget = 0.9 + this.random() * 1.15;
     }
     const foe = s.target;
     const facing =
-      foe && !rally && distance(s, foe) < 42
+      foe && (!rally || this.guardFire) && distance(s, foe) < 42
         ? unit(foe.x - s.x, foe.y - s.y, foe.z - s.z)
         : unit(s.nx, s.ny, s.nz);
     const ease = 1 - Math.exp(-dt * 3.8 * s.agility);
@@ -233,9 +234,27 @@ export class Battle {
     );
   }
 
+  pickTarget(s, foes) {
+    let best = Infinity;
+    let target = null;
+    for (const enemy of foes) {
+      const rank = distance(s, enemy) + this.random() * 17;
+      if (rank < best) {
+        best = rank;
+        target = enemy;
+      }
+    }
+    return target;
+  }
+
   fire(s) {
     const foe = s.target;
-    if (s.cooldown > 0 || !foe?.alive || (s.side === 0 && this.order === 'rally')) return;
+    if (
+      s.cooldown > 0 ||
+      !foe?.alive ||
+      (s.side === 0 && (s.wing.order ?? this.order) === 'rally' && !this.guardFire)
+    )
+      return;
     const dx = foe.x - s.x,
       dy = foe.y - s.y,
       dz = foe.z - s.z,
@@ -319,7 +338,7 @@ export class Battle {
     for (const wing of this.wings) {
       const lead = wing.members.find((s) => s.alive);
       if (!lead) continue;
-      const order = wing.side === 0 ? this.order : 'engage';
+      const order = wing.side === 0 ? (wing.order ?? this.order) : 'engage';
       const foes = alive[1 - wing.side];
       wing.leg -= dt;
       if (wing.leg <= 0 || !wing.goal || (order !== 'rally' && distance(lead, wing.goal) < 6))
@@ -339,7 +358,7 @@ export class Battle {
         s.bank += (s.nextBank - s.bank) * (1 - Math.exp(-5 * dt));
         s.lit = Math.max(0, s.lit - dt);
         s.cooldown -= dt;
-        if (s.side === 0 && this.order === 'rally' && this.time - s.lastHit > 1.4)
+        if (s.side === 0 && (s.wing.order ?? this.order) === 'rally' && this.time - s.lastHit > 1.4)
           s.shield = Math.min(MAX_SHIELD, s.shield + 0.58 * dt);
         if (trailSample) recordTrail(s);
       }
@@ -370,7 +389,7 @@ export class Battle {
       if (bolt.hit && target.alive) contacts.push(bolt);
       return false;
     });
-    for (const bolt of contacts) if (bolt.target.alive) this.hit(bolt.target, bolt.side);
+    for (const bolt of contacts) if (bolt.target.alive) this.hit(bolt.target, bolt.side, bolt.power);
     if (contacts.length) this.fleets = this.fleets.map((f) => f.filter((s) => s.alive));
     this.finish();
   }

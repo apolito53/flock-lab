@@ -1,3 +1,4 @@
+import { drawHull } from './shipyard.mjs';
 import { DISTANCE, Observer } from '../3d-flocking/observer.mjs';
 import { TRAIL_SAMPLES } from '../3d-flocking/swarm.mjs';
 import { FLEETS } from './battle.mjs';
@@ -88,6 +89,57 @@ const MODELS = [
     ],
   },
 ];
+// Heavies have a broad central spine and two engine pods. Menders have swept crescent wings.
+const SPECIAL = Object.fromEntries(
+  ['maul', 'wisp'].map((type) => [
+    type,
+    MODELS.map((model, side) => {
+      const heavy = type === 'maul';
+      const vertices = heavy
+        ? [
+            [0, 0, 2.25],
+            [0, 0.83, 0.16],
+            [0, -0.62, 0],
+            [-1, 0, -1.44],
+            [1, 0, -1.44],
+            [-1.94, 0.1, -1.39],
+            [1.94, 0.1, -1.39],
+            [-1.64, 0.2, 1.26],
+            [1.64, 0.2, 1.26],
+            [-1.36, 0.22, -1.72],
+            [1.36, 0.22, -1.72],
+            [0, 0.8, 1],
+          ]
+        : [
+            [0, 0, 1.44],
+            [0, 0.32, 0.07],
+            [0, -0.36, 0],
+            [-0.53, 0.08, -0.16],
+            [0.53, 0.08, -0.16],
+            [-2.02, 0.15, -1.73],
+            [2.02, 0.15, -1.73],
+            [-1.96, 0, 1.5],
+            [1.96, 0, 1.5],
+            [-0.33, 0.1, -1.04],
+            [0.33, 0.1, -1.04],
+            [0, 0.6, 0.25],
+          ];
+      const colors = side
+        ? [heavy ? '#c680d6' : '#8d8bf6', '#f6dfff', '#b466cf', '#533669', '#ffaaff']
+        : [heavy ? '#e1a969' : '#70b4ea', heavy ? '#fff0c9' : '#d1feff', '#439d9c', '#2a5967', '#79ffff'];
+      return {
+        vertices,
+        colors,
+        engines: [9, 10],
+        silhouette: [
+          [0, 7, 5, 9, 1],
+          [0, 1, 10, 6, 8],
+        ],
+        panels: [...MODELS[0].panels, [0, 7, 1, 0], [0, 8, 1, 1], [1, 7, 5, 2], [1, 8, 6, 2]],
+      };
+    }),
+  ]),
+);
 function polygon(ctx, pts) {
   ctx.beginPath();
   ctx.moveTo(pts[0].x, pts[0].y);
@@ -122,6 +174,7 @@ export class BattleScene extends Observer {
       this.height,
       this.ratio,
       this.distance,
+      this.sector,
       this.mode,
       this.yaw,
       this.pitch,
@@ -148,6 +201,12 @@ export class BattleScene extends Observer {
       pitch: this.pitch,
       ctx,
     });
+    if (this.sector) {
+      ctx.fillStyle = ['', '#08558e30', '#7b294734', '#1869532e', '#93338935'][this.sector];
+      ctx.globalCompositeOperation = 'screen';
+      ctx.fillRect(0, 0, this.width, this.height);
+      ctx.globalCompositeOperation = 'source-over';
+    }
     // Bake nearby hull plates together so moving fighters can pass between depth layers.
     const layers = new Map();
     for (const face of this.mesh) {
@@ -196,7 +255,7 @@ export class BattleScene extends Observer {
   fighter(s, p) {
     const ctx = this.ctx,
       faction = FLEETS[s.side],
-      shape = MODELS[s.side];
+      shape = (SPECIAL[s.type] ?? MODELS)[s.side];
     const flat = Math.hypot(s.hx, s.hz),
       rx = flat > 0.001 ? s.hz / flat : 1,
       rz = flat > 0.001 ? -s.hx / flat : 0;
@@ -206,7 +265,10 @@ export class BattleScene extends Observer {
     const cos = Math.cos(s.bank),
       sin = Math.sin(s.bank);
     const distant = this.distance > DISTANCE && p.scale < 5;
-    const size = (s.slot === 0 ? 1.25 : 1.03) * Math.max(1, (distant ? 1.25 : 1.9) / p.scale);
+    const size =
+      (s.type === 'maul' ? 1.18 : 1) *
+      (s.slot === 0 ? 1.25 : 1.03) *
+      Math.max(1, (distant ? 1.25 : 1.9) / p.scale);
     const verts = shape.vertices.map(([r, u, f]) => {
       const right = (r * cos - u * sin) * size,
         up = (r * sin + u * cos) * size;
@@ -331,7 +393,110 @@ export class BattleScene extends Observer {
       ctx.stroke();
     }
   }
-  drawBattle(battle, trails) {
+  waypoint(x, y) {
+    const scale = this.distance / this.lens;
+    const across = (x - this.cx) * scale,
+      up = (this.cyScreen - y) * scale;
+    return [
+      this.target.x + across * this.cy - up * this.sp * this.sy,
+      this.target.y + up * this.cp,
+      this.target.z - across * this.sy - up * this.sp * this.cy,
+    ];
+  }
+  effects(battle, ending) {
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.lineCap = 'round';
+    for (const beam of battle.beams) {
+      const a = this.project(beam.s.x, beam.s.y, beam.s.z);
+      const b = this.project(beam.target.x, beam.target.y, beam.target.z);
+      if (a.depth < 6 || b.depth < 6) continue;
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      const opacity = Math.max(0, 1 - (beam.age + (ending ?? 0) * 1.5) / beam.life);
+      for (const [width, alpha] of [
+        [5, 0.11],
+        [2, 0.36],
+        [1, 0.94],
+      ]) {
+        ctx.strokeStyle = width === 1 ? '#faffff' : beam.heal ? '#9affe6' : FLEETS[beam.side].color;
+        ctx.globalAlpha = opacity * alpha;
+        ctx.lineWidth = beam.width * width;
+        ctx.stroke();
+      }
+    }
+    if (ending !== null) {
+      ctx.restore();
+      return;
+    }
+    ctx.globalAlpha = 1;
+    for (const fx of battle.waves) {
+      const p = this.project(fx.x, fx.y, fx.z),
+        t = fx.age / fx.life;
+      ctx.strokeStyle = FLEETS[fx.side].color;
+      ctx.globalAlpha = 0.62 * (1 - t);
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, fx.size * p.scale * t, 0, TAU);
+      ctx.stroke();
+    }
+    for (const m of new Map(
+      Object.values(battle.markers).map((m) => [[m.x, m.y, m.z].join('/'), m]),
+    ).values()) {
+      const p = this.project(m.x, m.y, m.z);
+      ctx.strokeStyle = '#ffe59a';
+      ctx.fillStyle = '#ffe59a';
+      ctx.globalAlpha = 0.95;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 12 + Math.sin(battle.time * 6) * 2, 0, TAU);
+      ctx.stroke();
+      ctx.fillRect(p.x - 2, p.y - 2, 4, 4);
+      ctx.font = 'bold 12px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('MOVE ' + Math.ceil(m.until - battle.time) + 's', p.x, p.y - 20);
+    }
+    ctx.restore();
+  }
+  breakup(ship, t) {
+    const ctx = this.ctx;
+    const p = this.project(ship.x, ship.y, ship.z);
+    if (p.depth < 6) return;
+    const r = p.scale * (ship.kind === 'eclipse' ? 1.5 : 1);
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < 9; i++) {
+      const age = t - 0.046 * i;
+      if (age <= 0 || age >= 0.56) continue;
+      const x = ship.x + ship.hx * (i - 4) * 3.25,
+        y = ship.y + Math.cos(7 * i) * 2,
+        z = ship.z + Math.sin(8 * i) * 3;
+      const q = this.project(x, y, z);
+      if (q.depth > 6)
+        this.flash({ x, y, z, age, life: 0.56, phase: i * 1.76, dead: true }, { ...q, scale: r * 1.7 });
+    }
+    const energy = Math.max(0, (t - 0.18) / 0.82);
+    if (energy > 0) {
+      const reach = Math.sqrt(energy) * r * 57;
+      const glow = r * (10 + energy * 44);
+      const g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, glow);
+      g.addColorStop(0, '#fff8e6');
+      g.addColorStop(0.33, '#ffad5bb0');
+      g.addColorStop(1, '#ff602400');
+      ctx.globalAlpha = (1 - energy) ** 2;
+      ctx.fillStyle = g;
+      ctx.fillRect(p.x - glow, p.y - glow, glow * 2, glow * 2);
+      ctx.beginPath();
+      ctx.ellipse(p.x, p.y, reach, reach * 0.55, -0.24, 0, TAU);
+      ctx.strokeStyle = '#ffcb89';
+      ctx.lineWidth = 1 + r * (1 - energy);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+  drawBattle(battle, trails, ending = null) {
+    this.sector = battle.sector || 0;
     this.distance = DISTANCE * battle.scale;
     this.prepare();
     this.cache();
@@ -339,6 +504,12 @@ export class BattleScene extends Observer {
     ctx.setTransform(this.ratio, 0, 0, this.ratio, 0, 0);
     ctx.drawImage(this.background, 0, 0, this.width, this.height);
     const items = this.wreck.slice();
+    if (battle.caps)
+      for (const ship of battle.caps) {
+        const p = this.project(ship.x, ship.y, ship.z);
+        if (p.depth > 6 && (ship.alive || ending !== null))
+          items.push({ kind: 'capital', depth: p.depth, ship });
+      }
     const bands = battle.scale > 1 ? SHORT_TRAILS : FULL_TRAILS;
     for (const s of battle.ships) {
       if (!s.alive) continue;
@@ -358,7 +529,7 @@ export class BattleScene extends Observer {
     }
     for (const [kind, objects] of [
       ['pulse', battle.shots],
-      ['flash', battle.flashes],
+      ['flash', ending === null ? battle.flashes : []],
     ])
       for (const obj of objects) {
         const p = this.project(obj.x, obj.y, obj.z);
@@ -374,9 +545,13 @@ export class BattleScene extends Observer {
         ctx.strokeStyle = `rgba(${FLEETS[item.ship.side].rgb},${item.alpha})`;
         ctx.lineWidth = item.from === 0 ? 1.25 : 0.85;
         ctx.stroke();
-      } else if (item.kind === 'fighter') this.fighter(item.ship, item.p);
+      } else if (item.kind === 'capital')
+        drawHull(this, item.ship, item.ship.alive ? 0 : Math.max(0, ending - 0.12) * 1.25);
+      else if (item.kind === 'fighter') this.fighter(item.ship, item.p);
       else if (item.kind === 'pulse') this.pulse(item.obj, item.p);
       else this.flash(item.obj, item.p);
     }
+    if (battle.caps) this.effects(battle, ending);
+    if (ending !== null) for (const ship of battle.caps) if (!ship.alive) this.breakup(ship, ending);
   }
 }
