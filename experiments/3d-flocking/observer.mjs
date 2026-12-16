@@ -4,11 +4,12 @@ const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
 const TAU = 2 * Math.PI;
 const HOME_YAW = -0.49;
 const HOME_PITCH = 0.28;
-const DISTANCE = 208;
+export const DISTANCE = 208;
 
 export class Observer {
   constructor(canvas) {
     this.canvas = canvas;
+    this.distance = DISTANCE;
     this.ctx = canvas.getContext('2d');
     this.setView('orbit');
     // Reference specks are stationary in world space. Parallax makes small camera movements legible.
@@ -41,11 +42,16 @@ export class Observer {
   }
 
   pan(dx, dy) {
-    const units = DISTANCE / this.lens;
+    const units = this.distance / this.lens;
     const x = this.target.x + (-dx * this.cy - dy * this.sy * this.sp) * units;
     const y = this.target.y + dy * this.cp * units;
     const z = this.target.z + (dx * this.sy - dy * this.cy * this.sp) * units;
-    this.target = { x: clamp(x, -85, 85), y: clamp(y, -55, 55), z: clamp(z, -85, 85) };
+    const reach = this.distance / DISTANCE;
+    this.target = {
+      x: clamp(x, -85 * reach, 85 * reach),
+      y: clamp(y, -55 * reach, 55 * reach),
+      z: clamp(z, -85 * reach, 85 * reach),
+    };
   }
 
   resize(width, height, pixelRatio) {
@@ -71,8 +77,8 @@ export class Observer {
     y -= this.target.y;
     z -= this.target.z;
     const longitudinal = x * this.sy + z * this.cy;
-    const depth = DISTANCE - longitudinal * this.cp - y * this.sp;
-    const scale = this.lens / (this.mode === 'orbit' ? Math.max(6, depth) : DISTANCE);
+    const depth = this.distance - longitudinal * this.cp - y * this.sp;
+    const scale = this.lens / (this.mode === 'orbit' ? Math.max(6, depth) : this.distance);
     return {
       x: this.cx + (x * this.cy - z * this.sy) * scale,
       y: this.cyScreen - (y * this.cp - longitudinal * this.sp) * scale,
